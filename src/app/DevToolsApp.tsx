@@ -520,7 +520,7 @@ const DevToolsApp = () => {
   const HomeToolCard = ({ tool }: { tool: ToolDefinition }) => (
     <button
       onClick={() => selectTool(tool)}
-      className={`flex items-center gap-3 p-3 md:p-4 ${theme.card} rounded-lg border ${theme.border} text-left hover:border-[#EB5757]/50 transition-all`}
+      className={`group flex items-center gap-3 p-3 md:p-4 ${theme.card} rounded-lg border ${theme.border} text-left hover:border-[#EB5757]/50 transition-all`}
     >
       <div
         className={`w-8 h-8 md:w-9 md:h-9 rounded-md ${
@@ -542,7 +542,7 @@ const DevToolsApp = () => {
           e.stopPropagation();
           toggleFavorite(tool.id);
         }}
-        className={`p-1.5 rounded-md cursor-pointer transition-colors ${
+        className={`p-1.5 rounded-md cursor-pointer transition-all ${
           isFavorite(tool.id)
             ? "bg-yellow-400/10 text-yellow-400"
             : `${theme.textDim} ${theme.hover} opacity-0 group-hover:opacity-100`
