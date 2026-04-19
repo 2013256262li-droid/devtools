@@ -22,6 +22,7 @@ import {
   Sun,
   Command,
   XCircle,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -653,7 +654,24 @@ const DevToolsApp = () => {
             </button>
           </div>
 
-          {favoriteTools.length > 0 && (
+          {!sidebarSearchQuery && recentTools.length > 0 && (
+            <div className="px-2 mb-3">
+              <div className={`flex items-center justify-between px-2 py-1.5 text-xs font-medium ${theme.textMuted} uppercase tracking-wide`}>
+                <div className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>Recent</span>
+                </div>
+                <span className="text-[10px] opacity-60">
+                  {recentTools.length}/{MAX_RECENT_TOOLS}
+                </span>
+              </div>
+              {recentTools.map((tool) => (
+                <ToolButton key={tool.id} tool={tool} showFavorite />
+              ))}
+            </div>
+          )}
+
+          {!sidebarSearchQuery && favoriteTools.length > 0 && (
             <div className="px-2 mb-3">
               <div className={`flex items-center justify-between px-2 py-1.5 text-xs font-medium ${theme.textMuted} uppercase tracking-wide`}>
                 <div className="flex items-center gap-1">

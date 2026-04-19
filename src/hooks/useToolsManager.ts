@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   ALL_TOOLS,
   TOOL_BY_ID,
+  CATEGORIES,
   type ToolDefinition,
   type ToolId,
 } from "@/app/toolRegistry";
@@ -38,21 +39,36 @@ function saveToStorage<T>(key: string, value: T): void {
   }
 }
 
+function getDefaultExpandedCategories(): string[] {
+  if (CATEGORIES.length > 0) {
+    return [CATEGORIES[0].name];
+  }
+  return [];
+}
+
 export function useToolsManager() {
   const [searchQuery, setSearchQuery] = useState("");
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recentToolIds, setRecentToolIds] = useState<string[]>([]);
-  const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
+  const [expandedCategories, setExpandedCategories] = useState<string[]>(getDefaultExpandedCategories());
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
     const loadedFavorites = loadFromStorage<string[]>(FAVORITES_STORAGE_KEY, []);
     const loadedRecentTools = loadFromStorage<string[]>(RECENT_TOOLS_STORAGE_KEY, []);
-    const loadedExpandedCategories = loadFromStorage<string[]>(EXPANDED_CATEGORIES_STORAGE_KEY, []);
+    const loadedExpandedCategories = loadFromStorage<string[]>(
+      EXPANDED_CATEGORIES_STORAGE_KEY,
+      null
+    );
+
+    const finalExpandedCategories =
+      loadedExpandedCategories && loadedExpandedCategories.length > 0
+        ? loadedExpandedCategories
+        : getDefaultExpandedCategories();
 
     setFavorites(loadedFavorites);
     setRecentToolIds(loadedRecentTools);
-    setExpandedCategories(loadedExpandedCategories);
+    setExpandedCategories(finalExpandedCategories);
     setIsInitialized(true);
   }, []);
 
