@@ -21,13 +21,16 @@ import {
   Moon,
   Sun,
   Command,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { ShortcutSettingsDialog } from "@/components/app/ShortcutSettingsDialog";
+import { EmptyState } from "@/components/app/EmptyState";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { useToolsManager } from "@/hooks/useToolsManager";
 import {
   ALL_TOOLS,
   CATEGORIES,
@@ -53,6 +56,7 @@ import {
   resolveDarkMode,
   syncDarkClass,
 } from "@/utils/theme";
+import { searchTools } from "@/utils/tool-search";
 type UpdateStatus =
   | "idle"
   | "checking"
@@ -71,11 +75,6 @@ interface RendererUpdateState {
   message?: string;
 }
 
-const MAX_FAVORITES = 5;
-const MAX_RECENT_TOOLS = 6;
-
-const FAVORITES_STORAGE_KEY = "devtools-favorites";
-const RECENT_TOOLS_STORAGE_KEY = "devtools-recent-tools";
 const WHATS_NEW_SEEN_STORAGE_KEY = "devtools-whats-new-seen-version";
 
 const DevToolsApp = () => {
@@ -87,11 +86,7 @@ const DevToolsApp = () => {
   const [systemDarkMode, setSystemDarkMode] = useState(() =>
     getSystemDarkMode(typeof window !== "undefined" ? window.matchMedia.bind(window) : undefined)
   );
-  const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
   const [selectedTool, setSelectedTool] = useState<ToolDefinition | null>(null);
-  const [favorites, setFavorites] = useState<string[]>([]);
-  const [recentToolIds, setRecentToolIds] = useState<string[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
   const [appVersion, setAppVersion] = useState<string>("");
   const [updateState, setUpdateState] = useState<RendererUpdateState>({ status: "idle" });
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -104,6 +99,27 @@ const DevToolsApp = () => {
       typeof window !== "undefined" ? window.localStorage : undefined,
     ),
   );
+  const [homeSearchQuery, setHomeSearchQuery] = useState("");
+
+  const toolsManager = useToolsManager();
+  const {
+    searchQuery: sidebarSearchQuery,
+    setSearchQuery: setSidebarSearchQuery,
+    favorites,
+    favoriteTools,
+    recentTools,
+    expandedCategories,
+    filteredTools: sidebarFilteredTools,
+    quickAccessTools,
+    toggleFavorite,
+    addToRecentTools,
+    toggleCategory,
+    isFavorite,
+    isInitialized,
+    MAX_FAVORITES,
+    MAX_RECENT_TOOLS,
+  } = toolsManager;
+
   const darkMode = resolveDarkMode(themePreference, systemDarkMode);
   const releaseNotes = useMemo(
     () => (appVersion ? getReleaseNotes(appVersion) : null),
@@ -117,34 +133,12 @@ const DevToolsApp = () => {
     releaseNotes && seenWhatsNewVersion !== releaseNotes.version
   );
 
-  // Load favorites from localStorage on mount
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(FAVORITES_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          setFavorites(parsed);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to load favorites:", error);
+  const homeFilteredTools = useMemo(() => {
+    if (!homeSearchQuery.trim()) {
+      return ALL_TOOLS;
     }
-  }, []);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(RECENT_TOOLS_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          setRecentToolIds(parsed);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to load recent tools:", error);
-    }
-  }, []);
+    return searchTools(ALL_TOOLS, homeSearchQuery);
+  }, [homeSearchQuery]);
 
   useEffect(() => {
     try {
@@ -156,23 +150,6 @@ const DevToolsApp = () => {
       console.error("Failed to load seen what's new version:", error);
     }
   }, []);
-
-  // Save favorites to localStorage whenever they change
-  useEffect(() => {
-    try {
-      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
-    } catch (error) {
-      console.error("Failed to save favorites:", error);
-    }
-  }, [favorites]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(RECENT_TOOLS_STORAGE_KEY, JSON.stringify(recentToolIds));
-    } catch (error) {
-      console.error("Failed to save recent tools:", error);
-    }
-  }, [recentToolIds]);
 
   useEffect(() => {
     saveShortcutBindings(
@@ -383,58 +360,6 @@ const DevToolsApp = () => {
     }
   }, [updateState]);
 
-  const toggleFavorite = (toolId: string) => {
-    setFavorites((prev) => {
-      const isFavorited = prev.includes(toolId);
-      if (isFavorited) {
-        // Remove from favorites
-        return prev.filter((id) => id !== toolId);
-      } else {
-        // Add to favorites if limit not reached
-        if (prev.length >= MAX_FAVORITES) {
-          toast.error(`Maximum ${MAX_FAVORITES} favorites allowed. Remove one first.`);
-          return prev;
-        }
-        return [...prev, toolId];
-      }
-    });
-  };
-
-  const toggleCategory = (name: string) => {
-    setExpandedCategories((prev) =>
-      prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name]
-    );
-  };
-
-  // Filter tools based on search query
-  const filteredTools = useMemo(() => {
-    if (!searchQuery.trim()) return ALL_TOOLS;
-    const query = searchQuery.toLowerCase();
-    return ALL_TOOLS.filter(
-      (tool) =>
-        tool.name.toLowerCase().includes(query) ||
-        tool.category.toLowerCase().includes(query)
-    );
-  }, [searchQuery]);
-
-  // Get favorite tool objects
-  const favoriteTools = useMemo(() => {
-    return favorites
-      .map((id) => TOOL_BY_ID.get(id as ToolId))
-      .filter((tool): tool is ToolDefinition => Boolean(tool));
-  }, [favorites]);
-
-  const recentTools = useMemo(() => {
-    return recentToolIds
-      .map((id) => TOOL_BY_ID.get(id as ToolId))
-      .filter((tool): tool is ToolDefinition => Boolean(tool));
-  }, [recentToolIds]);
-
-  const quickAccessTools = useMemo(() => {
-    const hiddenToolIds = new Set([...recentToolIds, ...favorites]);
-
-    return ALL_TOOLS.filter((tool) => !hiddenToolIds.has(tool.id)).slice(0, MAX_RECENT_TOOLS);
-  }, [favorites, recentToolIds]);
   const commandPaletteShortcutLabel = useMemo(
     () => formatShortcutBinding(shortcutBindings["open-command-palette"], platform),
     [platform, shortcutBindings],
@@ -493,13 +418,10 @@ const DevToolsApp = () => {
     });
 
     if (tool) {
-      setRecentToolIds((prev) =>
-        [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, MAX_RECENT_TOOLS)
-      );
+      addToRecentTools(tool.id);
     }
   };
 
-  // Render tool component based on selected tool
   const renderTool = () => {
     if (!selectedTool) return null;
 
@@ -532,7 +454,6 @@ const DevToolsApp = () => {
     );
   };
 
-  // Theme colors
   const theme = darkMode
     ? {
         bg: "bg-[#191919]",
@@ -561,9 +482,8 @@ const DevToolsApp = () => {
         accent: "#EB5757",
       };
 
-  // Tool button component
   const ToolButton = ({ tool, showFavorite = false }: { tool: ToolDefinition; showFavorite?: boolean }) => {
-    const isFavorite = favorites.includes(tool.id);
+    const toolIsFavorite = isFavorite(tool.id);
     const isSelected = selectedTool?.id === tool.id;
 
     return (
@@ -584,12 +504,12 @@ const DevToolsApp = () => {
               toggleFavorite(tool.id);
             }}
             className={`opacity-0 group-hover:opacity-100 p-0.5 rounded transition-opacity cursor-pointer ${
-              isFavorite ? "opacity-100" : ""
+              toolIsFavorite ? "opacity-100" : ""
             }`}
-            title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+            title={toolIsFavorite ? "Remove from favorites" : "Add to favorites"}
           >
             <Star
-              className={`w-3.5 h-3.5 ${isFavorite ? "fill-yellow-400 text-yellow-400" : theme.textDim}`}
+              className={`w-3.5 h-3.5 ${toolIsFavorite ? "fill-yellow-400 text-yellow-400" : theme.textDim}`}
             />
           </span>
         )}
@@ -609,15 +529,56 @@ const DevToolsApp = () => {
       >
         <tool.icon className="w-4 h-4 text-[#EB5757]" />
       </div>
-      <span className={`font-medium ${theme.text} text-sm md:text-base`}>
-        {tool.name}
+      <div className="flex-1 min-w-0">
+        <span className={`font-medium ${theme.text} text-sm md:text-base block truncate`}>
+          {tool.name}
+        </span>
+        <span className={`text-xs ${theme.textMuted} block truncate`}>
+          {tool.category}
+        </span>
+      </div>
+      <span
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleFavorite(tool.id);
+        }}
+        className={`p-1.5 rounded-md cursor-pointer transition-colors ${
+          isFavorite(tool.id)
+            ? "bg-yellow-400/10 text-yellow-400"
+            : `${theme.textDim} ${theme.hover} opacity-0 group-hover:opacity-100`
+        }`}
+        title={isFavorite(tool.id) ? "Remove from favorites" : "Add to favorites"}
+      >
+        <Star
+          className={`w-4 h-4 ${isFavorite(tool.id) ? "fill-current" : ""}`}
+        />
       </span>
     </button>
   );
 
+  const HomeSearchInput = () => (
+    <div className="relative mb-6">
+      <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 ${theme.textMuted}`} />
+      <Input
+        value={homeSearchQuery}
+        onChange={(e) => setHomeSearchQuery(e.target.value)}
+        placeholder="Search tools..."
+        className={`pl-10 pr-10 py-6 text-base ${theme.input} ${theme.border} ${theme.text} placeholder:${theme.textMuted} focus:border-[#EB5757] focus:ring-0 rounded-lg`}
+      />
+      {homeSearchQuery && (
+        <button
+          type="button"
+          onClick={() => setHomeSearchQuery("")}
+          className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded ${theme.hover} ${theme.textMuted} transition-colors`}
+        >
+          <XCircle className="w-5 h-5" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className={`h-screen overflow-hidden ${theme.bg} flex`}>
-      {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 bg-black/50 z-40 md:hidden"
@@ -625,14 +586,12 @@ const DevToolsApp = () => {
         />
       )}
 
-      {/* Sidebar */}
       <aside
         className={`${
           sidebarOpen ? "w-60 translate-x-0" : "w-0 -translate-x-full md:translate-x-0"
         } h-full md:h-screen ${theme.sidebar} ${theme.border} border-r flex flex-col transition-all duration-200 overflow-hidden
         fixed md:relative inset-y-0 left-0 z-50 md:z-auto`}
       >
-        {/* Logo */}
         <div className={`h-12 flex items-center justify-between px-4 ${theme.border} border-b`}>
           <div className="flex items-center">
             <img src="./app-icon.png" alt="DevTools" className="w-5 h-5" />
@@ -646,17 +605,25 @@ const DevToolsApp = () => {
           </button>
         </div>
 
-        {/* Search */}
         <div className="p-3">
           <div className="space-y-2">
             <div className="relative">
               <Search className={`absolute left-2.5 top-2 w-4 h-4 ${theme.textMuted}`} />
               <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={sidebarSearchQuery}
+                onChange={(e) => setSidebarSearchQuery(e.target.value)}
                 placeholder="Search..."
                 className={`pl-9 ${theme.input} ${theme.border} text-sm h-8 ${theme.text} placeholder:${theme.textMuted} focus:border-[#EB5757] focus:ring-0 rounded-md`}
               />
+              {sidebarSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarSearchQuery("")}
+                  className={`absolute right-2 top-2 p-0.5 rounded ${theme.hover} ${theme.textMuted} transition-colors`}
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -671,9 +638,7 @@ const DevToolsApp = () => {
           </div>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 min-h-0 py-1 overflow-y-auto">
-          {/* Home */}
           <div className="px-2 mb-1">
             <button
               className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-sm transition-colors ${
@@ -688,7 +653,6 @@ const DevToolsApp = () => {
             </button>
           </div>
 
-          {/* Favorites */}
           {favoriteTools.length > 0 && (
             <div className="px-2 mb-3">
               <div className={`flex items-center justify-between px-2 py-1.5 text-xs font-medium ${theme.textMuted} uppercase tracking-wide`}>
@@ -706,8 +670,7 @@ const DevToolsApp = () => {
             </div>
           )}
 
-          {/* Categories */}
-          {!searchQuery ? (
+          {!sidebarSearchQuery ? (
             CATEGORIES.map((category) => (
               <div key={category.name} className="px-2 mb-1">
                 <button
@@ -732,9 +695,15 @@ const DevToolsApp = () => {
             ))
           ) : (
             <div className="px-2">
-              {filteredTools.map((tool) => (
-                <ToolButton key={tool.id} tool={tool} showFavorite />
-              ))}
+              {sidebarFilteredTools.length > 0 ? (
+                sidebarFilteredTools.map((tool) => (
+                  <ToolButton key={tool.id} tool={tool} showFavorite />
+                ))
+              ) : (
+                <div className="py-4">
+                  <EmptyState type="search" query={sidebarSearchQuery} />
+                </div>
+              )}
             </div>
           )}
         </nav>
@@ -790,9 +759,7 @@ const DevToolsApp = () => {
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 min-h-0 flex flex-col min-w-0">
-        {/* Header */}
         <header
           className={`h-12 ${theme.border} border-b flex items-center justify-between px-3 md:px-4 ${theme.card}`}
         >
@@ -831,7 +798,6 @@ const DevToolsApp = () => {
               </span>
             </button>
 
-            {/* Dark Mode Toggle */}
             <button
               onClick={() =>
                 setThemePreference(resolveDarkMode(themePreference, systemDarkMode) ? "light" : "dark")
@@ -848,11 +814,9 @@ const DevToolsApp = () => {
           </div>
         </header>
 
-        {/* Content */}
         <div className="flex-1 p-4 md:p-6 overflow-y-auto">
           {!selectedTool ? (
             <div className="max-w-3xl mx-auto">
-              {/* Welcome */}
               <div className="mb-6 md:mb-8">
                 <h1 className={`text-xl md:text-2xl font-bold ${theme.text} mb-2`}>
                   Welcome to DevTools
@@ -862,7 +826,6 @@ const DevToolsApp = () => {
                 </p>
               </div>
 
-              {/* Feature badges */}
               <div className="flex flex-wrap gap-3 md:gap-6 mb-6 md:mb-8">
                 <div className={`flex items-center gap-2 text-xs md:text-sm ${theme.textDim}`}>
                   <Shield className="w-4 h-4 text-[#EB5757]" />
@@ -878,47 +841,93 @@ const DevToolsApp = () => {
                 </div>
               </div>
 
-              <div className="space-y-8">
-                {recentTools.length > 0 && (
-                  <div>
-                    <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
-                      Recently Used
-                    </h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {recentTools.map((tool) => (
-                        <HomeToolCard key={tool.id} tool={tool} />
-                      ))}
-                    </div>
-                  </div>
-                )}
+              <HomeSearchInput />
 
-                {favoriteTools.length > 0 && (
-                  <div>
-                    <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
-                      Favorites
-                    </h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {favoriteTools.map((tool) => (
-                        <HomeToolCard key={tool.id} tool={tool} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
+              {homeSearchQuery ? (
                 <div>
-                  <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
-                    Quick Access
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {quickAccessTools.map((tool) => (
-                      <HomeToolCard key={tool.id} tool={tool} />
-                    ))}
+                  {homeFilteredTools.length > 0 ? (
+                    <div>
+                      <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                        Search Results ({homeFilteredTools.length})
+                      </h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {homeFilteredTools.map((tool) => (
+                          <div key={tool.id} className="group">
+                            <HomeToolCard tool={tool} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <EmptyState type="search" query={homeSearchQuery} />
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-8">
+                  {recentTools.length > 0 ? (
+                    <div>
+                      <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                        Recently Used
+                      </h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {recentTools.map((tool) => (
+                          <div key={tool.id} className="group">
+                            <HomeToolCard tool={tool} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                        Recently Used
+                      </h2>
+                      <EmptyState type="recent" />
+                    </div>
+                  )}
+
+                  {favoriteTools.length > 0 ? (
+                    <div>
+                      <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                        Favorites
+                      </h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {favoriteTools.map((tool) => (
+                          <div key={tool.id} className="group">
+                            <HomeToolCard tool={tool} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                        Favorites
+                      </h2>
+                      <EmptyState type="favorites" />
+                    </div>
+                  )}
+
+                  <div>
+                    <h2 className={`text-sm font-medium ${theme.textMuted} uppercase tracking-wide mb-3`}>
+                      Quick Access
+                    </h2>
+                    {quickAccessTools.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {quickAccessTools.map((tool) => (
+                          <div key={tool.id} className="group">
+                            <HomeToolCard tool={tool} />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <EmptyState type="tools" />
+                    )}
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : (
-            /* Tool View */
             <div className="max-w-4xl mx-auto">
               <div className="flex items-center justify-between mb-4 md:mb-6">
                 <h1 className={`text-xl md:text-2xl font-bold ${theme.text}`}>
@@ -927,21 +936,21 @@ const DevToolsApp = () => {
                 <button
                   onClick={() => toggleFavorite(selectedTool.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm transition-colors ${
-                    favorites.includes(selectedTool.id)
+                    isFavorite(selectedTool.id)
                       ? "bg-yellow-400/10 text-yellow-400 hover:bg-yellow-400/20"
                       : `${theme.hover} ${theme.textDim}`
                   }`}
                   title={
-                    favorites.includes(selectedTool.id)
+                    isFavorite(selectedTool.id)
                       ? "Remove from favorites"
                       : `Add to favorites (${favorites.length}/${MAX_FAVORITES})`
                   }
                 >
                   <Star
-                    className={`w-4 h-4 ${favorites.includes(selectedTool.id) ? "fill-current" : ""}`}
+                    className={`w-4 h-4 ${isFavorite(selectedTool.id) ? "fill-current" : ""}`}
                   />
                   <span className="hidden sm:inline">
-                    {favorites.includes(selectedTool.id) ? "Favorited" : "Favorite"}
+                    {isFavorite(selectedTool.id) ? "Favorited" : "Favorite"}
                   </span>
                 </button>
               </div>
@@ -958,7 +967,7 @@ const DevToolsApp = () => {
         open={showCommandPalette}
         tools={ALL_TOOLS}
         favorites={favorites}
-        recents={recentToolIds}
+        recents={recentTools.map(t => t.id)}
         onClose={closeCommandPalette}
         onSelectTool={selectTool}
       />
